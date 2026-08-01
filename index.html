@@ -1,0 +1,1078 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>产品迭代内容处理器</title>
+ <!-- 引入国内 CDN 源（字节跳动 / BootCDN 镜像），保障国内网络环境秒加载 -->
+<script src="https://cdn.staticfile.net/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdn.staticfile.net/mammoth/1.6.0/mammoth.browser.min.js"></script>
+    
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --panel-bg: #1e293b;
+            --border-color: #334155;
+            --text-main: #f8fafc;
+            --text-sub: #94a3b8;
+            --primary-color: #3b82f6;
+            --primary-hover: #2563eb;
+            --accent-color: #10b981;
+            --input-bg: #0f172a;
+            
+            --diff-add: #10b981;
+            --diff-mod: #eab308;
+            --diff-del: #ef4444;
+            --diff-bg: rgba(15, 23, 42, 0.8);
+
+            --shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.3);
+            --content-font-size: 18px;
+            --line-height: 1.6;
+        }
+
+        [data-theme="light"] {
+            --bg-color: #f1f5f9;
+            --panel-bg: #ffffff;
+            --border-color: #cbd5e1;
+            --text-main: #0f172a;
+            --text-sub: #64748b;
+            --primary-color: #2563eb;
+            --primary-hover: #1d4ed8;
+            --accent-color: #059669;
+            --input-bg: #f8fafc;
+            
+            --diff-add: #059669;
+            --diff-mod: #d97706;
+            --diff-del: #dc2626;
+            --diff-bg: #f8fafc;
+
+            --shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.05);
+            --content-font-size: 18px;
+            --line-height: 1.6;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: "Microsoft YaHei", "微软雅黑", -apple-system, BlinkMacSystemFont, sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            transition: background-color 0.3s, color 0.3s;
+            overflow: hidden;
+        }
+
+        header {
+            height: 60px;
+            background-color: var(--panel-bg);
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 20px;
+            box-shadow: var(--shadow);
+            z-index: 10;
+        }
+
+        .header-title {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            font-size: 18px;
+            font-weight: 600;
+        }
+
+        .header-controls {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .font-size-control {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 14px;
+            color: var(--text-sub);
+        }
+
+        .font-size-control input[type="range"] {
+            width: 90px;
+            cursor: pointer;
+        }
+
+        .icon-btn {
+            background: none;
+            border: 1px solid var(--border-color);
+            color: var(--text-main);
+            padding: 6px 12px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.2s;
+        }
+
+        .icon-btn:hover {
+            border-color: var(--primary-color);
+            color: var(--primary-color);
+        }
+
+        .btn-primary {
+            background-color: var(--primary-color);
+            color: #fff;
+            border: none;
+            padding: 7px 16px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            transition: background-color 0.2s;
+        }
+
+        .btn-primary:hover {
+            background-color: var(--primary-hover);
+        }
+
+        .main-container {
+            flex: 1;
+            display: flex;
+            padding: 16px;
+            gap: 16px;
+            overflow: hidden;
+        }
+
+        .column {
+            flex: 1;
+            min-width: 0;
+            background-color: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            box-shadow: var(--shadow);
+        }
+
+        .column-header {
+            padding: 12px 16px;
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .column-title {
+            font-size: 16px;
+            font-weight: 600;
+            text-align: center;
+            color: var(--text-main);
+        }
+
+        .toolbar {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+
+        input[type="text"] {
+            flex: 1;
+            min-width: 120px;
+            background-color: var(--input-bg);
+            border: 1px solid var(--border-color);
+            color: var(--text-main);
+            padding: 6px 10px;
+            border-radius: 6px;
+            font-size: 14px;
+            outline: none;
+        }
+
+        input[type="text"]:focus {
+            border-color: var(--primary-color);
+        }
+
+        .file-name-tag {
+            font-size: 13px;
+            color: var(--text-sub);
+            max-width: 110px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            display: inline-block;
+        }
+
+        .column-body {
+            flex: 1;
+            padding: 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            overflow: hidden;
+            position: relative;
+        }
+
+        iframe {
+            width: 100%;
+            height: 100%;
+            border: none;
+            border-radius: 4px;
+            background-color: #fff;
+        }
+
+        .iframe-notice {
+            position: absolute;
+            top: 12px; left: 12px; right: 12px;
+            background: rgba(15, 23, 42, 0.9);
+            border: 1px solid var(--border-color);
+            padding: 10px 14px;
+            border-radius: 6px;
+            font-size: 13px;
+            color: #eab308;
+            display: none;
+            z-index: 5;
+        }
+
+        .editor-wrapper {
+            flex: 8;
+            display: flex;
+            background-color: var(--input-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            overflow: hidden;
+            position: relative;
+        }
+
+        .line-numbers {
+            padding: 12px 6px;
+            background-color: rgba(0, 0, 0, 0.15);
+            border-right: 1px solid var(--border-color);
+            color: var(--text-sub);
+            user-select: none;
+            text-align: right;
+            min-width: 44px;
+            font-size: var(--content-font-size);
+            line-height: var(--line-height);
+            overflow: hidden;
+            white-space: pre;
+        }
+
+        .editor-textarea {
+            flex: 1;
+            width: 100%;
+            padding: 12px;
+            background: transparent;
+            border: none;
+            color: var(--text-main);
+            outline: none;
+            white-space: pre-wrap;
+            word-break: break-word;
+            overflow-wrap: break-word;
+            line-height: var(--line-height);
+            overflow-y: auto;
+            overflow-x: hidden;
+            font-size: var(--content-font-size);
+            resize: none;
+        }
+
+        .diff-log-panel {
+            flex: 3;
+            min-height: 130px;
+            background-color: var(--diff-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .diff-log-header {
+            padding: 6px 12px;
+            background-color: rgba(0, 0, 0, 0.15);
+            border-bottom: 1px solid var(--border-color);
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--text-sub);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .diff-log-content {
+            flex: 1;
+            padding: 8px 12px;
+            overflow-y: auto;
+            overflow-x: hidden;
+            font-size: calc(var(--content-font-size) - 3px);
+            line-height: 1.5;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .log-item {
+            display: flex;
+            align-items: flex-start;
+            gap: 6px;
+            word-break: break-word;
+            overflow-wrap: break-word;
+            white-space: normal;
+        }
+
+        .log-item.mod { color: var(--diff-mod); }
+        .log-item.add { color: var(--diff-add); }
+        .log-item.del { color: var(--diff-del); }
+
+        .log-tag {
+            padding: 1px 5px;
+            border-radius: 3px;
+            font-size: 11px;
+            font-weight: bold;
+            color: #fff;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+
+        .log-tag.mod { background-color: var(--diff-mod); }
+        .log-tag.add { background-color: var(--diff-add); }
+        .log-tag.del { background-color: var(--diff-del); }
+
+        .toast {
+            position: fixed;
+            top: 75px;
+            right: 20px;
+            padding: 12px 20px;
+            border-radius: 6px;
+            color: #fff;
+            font-size: 15px;
+            font-weight: 500;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+            z-index: 1000;
+            transform: translateY(-20px);
+            opacity: 0;
+            transition: all 0.3s ease;
+            pointer-events: none;
+        }
+
+        .toast.show {
+            transform: translateY(0);
+            opacity: 1;
+        }
+
+        .toast-success { background-color: var(--accent-color); }
+        .toast-error { background-color: #ef4444; }
+        .toast-info { background-color: var(--primary-color); }
+
+        .modal-overlay {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0, 0, 0, 0.6);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s;
+        }
+
+        .modal-overlay.active {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .modal {
+            background-color: var(--panel-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            width: 650px;
+            max-width: 90vw;
+            max-height: 85vh;
+            display: flex;
+            flex-direction: column;
+            padding: 20px;
+            box-shadow: var(--shadow);
+        }
+
+        .modal-header {
+            font-size: 16px;
+            font-weight: 600;
+            margin-bottom: 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .modal-body {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            overflow-y: auto;
+            flex: 1;
+        }
+
+        .modal-body label {
+            font-size: 13px;
+            color: var(--text-sub);
+        }
+
+        .modal-body textarea {
+            width: 100%;
+            height: 220px;
+            background-color: var(--input-bg);
+            border: 1px solid var(--border-color);
+            color: var(--text-main);
+            padding: 10px;
+            border-radius: 6px;
+            font-size: 13px;
+            resize: vertical;
+            outline: none;
+        }
+
+        .modal-footer {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 16px;
+            padding-top: 12px;
+            border-top: 1px solid var(--border-color);
+        }
+
+        #fileInput { display: none; }
+    </style>
+</head>
+<body>
+
+    <div id="toast" class="toast"></div>
+
+    <header>
+        <div class="header-title">
+            <button class="icon-btn" onclick="openConfigModal()">⚙️ 配置入口</button>
+            <span>产品迭代内容处理器</span>
+        </div>
+        <div class="header-controls">
+            <div class="font-size-control">
+                <span>字号:</span>
+                <input type="range" id="fontSizeSlider" min="15" max="22" step="3.5" value="18" oninput="updateFontSize(this.value)">
+                <span id="fontSizeLabel">中</span>
+            </div>
+            <button class="icon-btn" onclick="toggleTheme()">🌓 切换主题</button>
+        </div>
+    </header>
+
+    <div class="main-container">
+        
+        <!-- 第一栏：需求阅读区 -->
+        <div class="column">
+            <div class="column-header">
+                <div class="column-title">需求阅读区</div>
+                <div class="toolbar">
+                    <input type="text" id="feishuUrl" placeholder="输入飞书/外部文档链接...">
+                    <button class="btn-primary" onclick="loadIframe()">跳转</button>
+                    <button class="btn-primary" style="background-color: transparent; border: 1px solid var(--border-color); color: var(--text-main);" onclick="openExternalUrl()">新标签页打开</button>
+                </div>
+            </div>
+            <div class="column-body">
+                <div class="iframe-notice" id="iframeNotice">
+                    ⚠️ 飞书等平台默认开启了同源防嵌入保护。如内嵌出现白屏，请点击顶部【新标签页打开】即可正常查看。
+                </div>
+                <iframe id="feishuFrame" src="about:blank"></iframe>
+            </div>
+        </div>
+
+        <!-- 第二栏：需求信息核对区 -->
+        <div class="column">
+            <div class="column-header">
+                <div class="column-title">需求信息核对区 (原始顺序版)</div>
+                <div class="toolbar">
+                    <button class="icon-btn" onclick="document.getElementById('fileInput').click()">📁 导入 Word</button>
+                    <span class="file-name-tag" id="fileNameTag" title="未选择文件">未选择文件</span>
+                    <button class="btn-primary" onclick="generateContent()" id="btnGen">⚡ 一键生成</button>
+                    <button class="icon-btn" onclick="exportText('v1Editor', '发版更新公告_原始顺序版.md')">💾 导出 .md</button>
+                </div>
+            </div>
+            <div class="column-body">
+                <div class="editor-wrapper">
+                    <div class="line-numbers" id="v1Lines">1</div>
+                    <textarea class="editor-textarea" id="v1Editor" spellcheck="false" placeholder="1. 点击导入 Word 文件&#10;2. 点击【一键生成】提炼更新（原始顺序版）&#10;3. 修改、新增或删除内容将实时在下方记录模块中显示" onscroll="syncScroll('v1Editor', 'v1Lines')"></textarea>
+                </div>
+                <div class="diff-log-panel">
+                    <div class="diff-log-header">
+                        <span>📝 实时修改记录 (与 AI 生成基准相比)</span>
+                        <span id="v1LogCount" style="font-size:11px;">未对比</span>
+                    </div>
+                    <div class="diff-log-content" id="v1DiffLog">
+                        <span style="color:var(--text-sub);">尚未生成 AI 基准内容...</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 第三栏：内容整理核对区 -->
+        <div class="column">
+            <div class="column-header">
+                <div class="column-title">内容整理核对区 (分类合并版)</div>
+                <div class="toolbar">
+                    <button class="btn-primary" onclick="classifyContent()" id="btnClassify" style="background-color: var(--accent-color);">✨ 一键分类</button>
+                    <div style="flex:1;"></div>
+                    <button class="icon-btn" onclick="exportText('v2Editor', '发版更新公告_分类合并版.md')">💾 导出 .md</button>
+                </div>
+            </div>
+            <div class="column-body">
+                <div class="editor-wrapper">
+                    <div class="line-numbers" id="v2Lines">1</div>
+                    <textarea class="editor-textarea" id="v2Editor" spellcheck="false" placeholder="1. 基于第二栏有效内容点击【一键分类】&#10;2. 自动分类合并&#10;3. 可在此继续人工编辑微调" onscroll="syncScroll('v2Editor', 'v2Lines')"></textarea>
+                </div>
+                <div class="diff-log-panel">
+                    <div class="diff-log-header">
+                        <span>📝 实时修改记录 (与分类基准相比)</span>
+                        <span id="v2LogCount" style="font-size:11px;">未对比</span>
+                    </div>
+                    <div class="diff-log-content" id="v2DiffLog">
+                        <span style="color:var(--text-sub);">尚未生成 AI 基准内容...</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- 隐藏的文件选择器 -->
+    <input type="file" id="fileInput" accept=".docx" onchange="handleFileSelect(event)">
+
+    <!-- 配置 Modal -->
+    <div class="modal-overlay" id="configModal">
+        <div class="modal">
+            <div class="modal-header">
+                <span>⚙️ 配置入口</span>
+                <button class="icon-btn" onclick="closeConfigModal()">✕</button>
+            </div>
+            <div class="modal-body">
+                <label>DeepSeek / 第三方 API Key:</label>
+                <input type="text" id="apiKeyInput" placeholder="sk-xxxxxxxxxxxxxxxxxxxxxxxx">
+                
+                <label>API Endpoint (接口地址):</label>
+                <input type="text" id="apiHostInput" value="https://api.deepseek.com/chat/completions">
+                
+                <label>更新内容清洗与提炼 Prompt 规则 (自定义后自动缓存):</label>
+                <textarea id="promptConfigInput"></textarea>
+            </div>
+            <div class="modal-footer">
+                <button class="icon-btn" onclick="exportPromptConfig()">📥 导出 Prompt 备份</button>
+                <div>
+                    <button class="icon-btn" onclick="resetPromptConfig()" style="display:inline-block; margin-right:8px;">恢复默认 Prompt</button>
+                    <button class="btn-primary" onclick="saveConfig()">保存设置</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const DEFAULT_PROMPT_RULES = `### 🚨 一、 严格过滤规则（边界控制）：
+1. **强制剔除（绝对不要出现）**：
+   - 纯后台/技术重构（如：数据库迁移、代码解耦、接口性能优化、部署脚本更新等）。
+   - 内部测试、未全量开放的灰度测试功能。
+   - 纯开发/QA 内部流程的 Bug 修复（对前端用户无感、未影响正常使用的内部异常）。
+   - 涉及大数据、接入第三方开放平台相关的功能（例如支付模块的易宝等第三方支付平台，用户无感知且不需要知晓技术方案细节的功能）。
+2. **重点保留（核心提取）**：
+   - 影响用户主流程、操作界面的【新增功能与字段】。
+   - 现有功能体验的【优化/变动/权限调整】。
+   - 营销工具、代理推广、客服系统等核心业务板块的更新。
+
+---
+
+### 🎨 二、 表达与排版风格规范：
+1. **极简短句**：采用“[具体位置/功能] + [支持/新增/展示/配置] + [具体内容]”，单条不超过 25 字。
+2. **列表输出**：每条更新前统一直接紧跟短横线 -（不要加空格，紧贴文字，例如：-功能描述）。
+
+---
+
+### 💡 三、 少样本示范 (Few-Shot Reference)
+【示例输入】：
+"本周完成了数据库连接池重构，提升了 15% 的并发。客服后台新增了显示会话来源的功能，并且在聊天区可以复制和另存图片了。营销工具方面，答题有礼支持查看用户答题情况。代理商分析新增了招商渠道字段展示。接入了易宝支付接口及大数据更新。另外全周设置里新增了【商品编号】必须填的设置。"
+
+【示例输出】：
+客服系统
+-店铺客服模式新增会话来源显示
+-聊天区图片支持复制和另存为
+
+营销玩法
+-答题有礼支持查看用户答题情况
+
+代理推广
+-代理商推荐页-代理分析新增招商渠道字段显示
+
+其他优化
+-全局设置新增【商品编号】必填项设置`;
+
+        let rawWordText = "";
+        let timerMap = {};
+
+        function showToast(message, type = 'info') {
+            const toast = document.getElementById('toast');
+            toast.innerText = message;
+            toast.className = `toast toast-${type} show`;
+            setTimeout(() => {
+                toast.className = 'toast';
+            }, 3500);
+        }
+
+        window.onload = function() {
+            const savedFontSize = localStorage.getItem('fontSize') || '18';
+            document.getElementById('fontSizeSlider').value = savedFontSize;
+            updateFontSize(savedFontSize);
+
+            if (localStorage.getItem('feishuUrl')) {
+                document.getElementById('feishuUrl').value = localStorage.getItem('feishuUrl');
+                loadIframe();
+            }
+            if (localStorage.getItem('theme')) {
+                document.documentElement.setAttribute('data-theme', localStorage.getItem('theme'));
+            }
+
+            if (localStorage.getItem('v1Text')) {
+                document.getElementById('v1Editor').value = localStorage.getItem('v1Text');
+            }
+            if (localStorage.getItem('v2Text')) {
+                document.getElementById('v2Editor').value = localStorage.getItem('v2Text');
+            }
+            if (localStorage.getItem('rawWordText')) {
+                rawWordText = localStorage.getItem('rawWordText');
+            }
+
+            // 初始化记录对比面板
+            bindEditorEvents('v1Editor', 'v1Lines', 'v1DiffLog', 'v1LogCount', 'v1Text', 'v1Baseline');
+            bindEditorEvents('v2Editor', 'v2Lines', 'v2DiffLog', 'v2LogCount', 'v2Text', 'v2Baseline');
+        };
+
+        function syncScroll(editorId, lineId) {
+            const editor = document.getElementById(editorId);
+            const lines = document.getElementById(lineId);
+            lines.scrollTop = editor.scrollTop;
+        }
+
+        function debounce(key, func, delay = 150) {
+            return function(...args) {
+                if (timerMap[key]) clearTimeout(timerMap[key]);
+                timerMap[key] = setTimeout(() => {
+                    func.apply(this, args);
+                }, delay);
+            };
+        }
+
+        function bindEditorEvents(editorId, lineId, logId, countId, storageKey, baselineKey) {
+            const editor = document.getElementById(editorId);
+            
+            computeDiffLog(editorId, lineId, logId, countId, baselineKey);
+
+            const debouncedUpdate = debounce(editorId, () => {
+                localStorage.setItem(storageKey, editor.value);
+                computeDiffLog(editorId, lineId, logId, countId, baselineKey);
+            }, 150);
+
+            editor.addEventListener('input', debouncedUpdate);
+        }
+
+        /* ----------------------------------------------------
+         * 🌟 LCS (最长公共子序列) 文本 Diff 算法
+         * 解决插入/删除空行导致后方所有行号错位而误报变动的问题
+         * ---------------------------------------------------- */
+        function computeLCSDiff(oldLines, newLines) {
+            const m = oldLines.length;
+            const n = newLines.length;
+            const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+
+            // 1. 构建 DP 矩阵
+            for (let i = 1; i <= m; i++) {
+                for (let j = 1; j <= n; j++) {
+                    if (oldLines[i - 1] === newLines[j - 1]) {
+                        dp[i][j] = dp[i - 1][j - 1] + 1;
+                    } else {
+                        dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1]);
+                    }
+                }
+            }
+
+            // 2. 回溯提取差异项
+            let i = m, j = n;
+            let rawChanges = [];
+
+            while (i > 0 || j > 0) {
+                if (i > 0 && j > 0 && oldLines[i - 1] === newLines[j - 1]) {
+                    i--;
+                    j--;
+                } else if (j > 0 && (i === 0 || dp[i][j - 1] >= dp[i - 1][j])) {
+                    rawChanges.unshift({ type: 'add', newLineIdx: j - 1, text: newLines[j - 1] });
+                    j--;
+                } else if (i > 0 && (j === 0 || dp[i][j - 1] < dp[i - 1][j])) {
+                    rawChanges.unshift({ type: 'del', oldLineIdx: i - 1, text: oldLines[i - 1] });
+                    i--;
+                }
+            }
+
+            // 3. 将相邻且位置对齐的 [删除 + 新增] 融合合并为 [修改]
+            let formattedLogs = [];
+            for (let k = 0; k < rawChanges.length; k++) {
+                let curr = rawChanges[k];
+                let next = rawChanges[k + 1];
+
+                // 忽略纯空白行的无意义变更
+                if (!curr.text.trim()) continue;
+
+                if (curr.type === 'del' && next && next.type === 'add') {
+                    // 如果改动的是同一行附近的内容，判为修改
+                    formattedLogs.push({
+                        type: 'mod',
+                        msg: `第 ${next.newLineIdx + 1} 行 [修改]：原 "${truncateStr(curr.text)}" ➔ 改为 "${truncateStr(next.text)}"`
+                    });
+                    k++; // 跳过下一个
+                } else if (curr.type === 'add') {
+                    formattedLogs.push({
+                        type: 'add',
+                        msg: `第 ${curr.newLineIdx + 1} 行 [新增]："${truncateStr(curr.text)}"`
+                    });
+                } else if (curr.type === 'del') {
+                    formattedLogs.push({
+                        type: 'del',
+                        msg: `删除了原第 ${curr.oldLineIdx + 1} 行："${truncateStr(curr.text)}"`
+                    });
+                }
+            }
+
+            return formattedLogs;
+        }
+
+        function computeDiffLog(editorId, lineId, logId, countId, baselineKey) {
+            const editor = document.getElementById(editorId);
+            const baselineStr = localStorage.getItem(baselineKey);
+            const logContainer = document.getElementById(logId);
+            const countContainer = document.getElementById(countId);
+
+            const currentText = editor.value;
+            const currentLines = currentText.split('\n');
+
+            // 1. 实时更新侧边栏行号
+            let lineStr = '';
+            for (let i = 1; i <= Math.max(currentLines.length, 1); i++) {
+                lineStr += i + '\n';
+            }
+            document.getElementById(lineId).textContent = lineStr;
+
+            // 2. 无 AI 基准时友好提示
+            if (baselineStr === null || baselineStr === undefined) {
+                logContainer.innerHTML = `<span style="color:var(--text-sub);">尚未生成 AI 基准内容，无法进行修改对比...</span>`;
+                countContainer.innerText = "未对比";
+                return;
+            }
+
+            const baseLines = baselineStr.split('\n');
+
+            // 3. 调用 LCS 算法精准对比（自动忽略因插行造成的行号错位）
+            const logs = computeLCSDiff(baseLines, currentLines);
+
+            // 4. 渲染对比日志
+            if (logs.length === 0) {
+                logContainer.innerHTML = `<span style="color:var(--text-sub);">✅ 内容与 AI 初始生成版本完全一致，无变更记录</span>`;
+                countContainer.innerText = "0 处变更";
+            } else {
+                countContainer.innerText = `${logs.length} 处变更`;
+                logContainer.innerHTML = logs.map(item => {
+                    let tagText = item.type === 'mod' ? '修改' : (item.type === 'add' ? '新增' : '删除');
+                    return `
+                        <div class="log-item ${item.type}">
+                            <span class="log-tag ${item.type}">${tagText}</span>
+                            <span>${escapeHtml(item.msg)}</span>
+                        </div>
+                    `;
+                }).join('');
+            }
+        }
+
+        function truncateStr(str) {
+            if (!str) return '';
+            return str.length > 35 ? str.substring(0, 35) + '...' : str;
+        }
+
+        function updateFontSize(val) {
+            const sizeMap = { '15': '小', '18': '中', '22': '大' };
+            document.documentElement.style.setProperty('--content-font-size', val + 'px');
+            document.getElementById('fontSizeLabel').innerText = sizeMap[val] || '中';
+            localStorage.setItem('fontSize', val);
+            
+            computeDiffLog('v1Editor', 'v1Lines', 'v1DiffLog', 'v1LogCount', 'v1Baseline');
+            computeDiffLog('v2Editor', 'v2Lines', 'v2DiffLog', 'v2LogCount', 'v2Baseline');
+        }
+
+        function toggleTheme() {
+            const currentTheme = document.documentElement.getAttribute('data-theme');
+            const newTheme = currentTheme === 'dark' ? 'light' : 'dark';
+            document.documentElement.setAttribute('data-theme', newTheme);
+            localStorage.setItem('theme', newTheme);
+        }
+
+        function openConfigModal() {
+            document.getElementById('apiKeyInput').value = localStorage.getItem('apiKey') || '';
+            document.getElementById('apiHostInput').value = localStorage.getItem('apiHost') || 'https://api.deepseek.com/chat/completions';
+            document.getElementById('promptConfigInput').value = localStorage.getItem('customPrompt') || DEFAULT_PROMPT_RULES;
+            document.getElementById('configModal').classList.add('active');
+        }
+
+        function closeConfigModal() {
+            document.getElementById('configModal').classList.remove('active');
+        }
+
+        function saveConfig() {
+            const key = document.getElementById('apiKeyInput').value.trim();
+            const host = document.getElementById('apiHostInput').value.trim();
+            const prompt = document.getElementById('promptConfigInput').value.trim();
+
+            localStorage.setItem('apiKey', key);
+            localStorage.setItem('apiHost', host);
+            localStorage.setItem('customPrompt', prompt);
+
+            closeConfigModal();
+            showToast('⚙️ 配置保存成功！', 'success');
+        }
+
+        function resetPromptConfig() {
+            if (confirm('确认恢复默认 Prompt 配置吗？')) {
+                document.getElementById('promptConfigInput').value = DEFAULT_PROMPT_RULES;
+                localStorage.removeItem('customPrompt');
+                showToast('已恢复默认 Prompt', 'info');
+            }
+        }
+
+        function exportPromptConfig() {
+            const promptText = document.getElementById('promptConfigInput').value;
+            const blob = new Blob([promptText], { type: 'text/plain;charset=utf-8' });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = '更新内容提炼_Prompt配置.txt';
+            link.click();
+            URL.revokeObjectURL(link.href);
+            showToast('Prompt 导出成功！', 'success');
+        }
+
+        function getActivePrompt() {
+            return localStorage.getItem('customPrompt') || DEFAULT_PROMPT_RULES;
+        }
+
+        function loadIframe() {
+            const url = document.getElementById('feishuUrl').value.trim();
+            if (url) {
+                let fullUrl = url;
+                if (!fullUrl.startsWith('http://') && !fullUrl.startsWith('https://')) {
+                    fullUrl = 'https://' + fullUrl;
+                }
+                document.getElementById('feishuFrame').src = fullUrl;
+                document.getElementById('iframeNotice').style.display = 'block';
+                localStorage.setItem('feishuUrl', url);
+                showToast('正在打开链接...', 'info');
+            }
+        }
+
+        function openExternalUrl() {
+            let url = document.getElementById('feishuUrl').value.trim();
+            if (url) {
+                if (!url.startsWith('http://') && !url.startsWith('https://')) {
+                    url = 'https://' + url;
+                }
+                window.open(url, '_blank');
+            }
+        }
+
+        function handleFileSelect(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const tag = document.getElementById('fileNameTag');
+            tag.innerText = file.name;
+            tag.title = file.name;
+
+            if (typeof mammoth === 'undefined') {
+                showToast('❌ Mammoth 脚本尚未加载，请检查网络连接', 'error');
+                return;
+            }
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                mammoth.extractRawText({ arrayBuffer: e.target.result })
+                    .then(function(result) {
+                        rawWordText = result.value;
+                        localStorage.setItem('rawWordText', rawWordText);
+                        showToast('📄 Word 文件导入解析成功！', 'success');
+                    })
+                    .catch(function(err) {
+                        showToast('❌ Word 解析失败：' + (err.message || err), 'error');
+                    });
+            };
+            
+            reader.onerror = function() {
+                showToast('❌ 读取文件失败', 'error');
+            };
+
+            reader.readAsArrayBuffer(file);
+            event.target.value = '';
+        }
+
+        async function generateContent() {
+            if (!rawWordText) {
+                showToast('请先导入本地 .docx 文件！', 'error');
+                return;
+            }
+            const apiKey = localStorage.getItem('apiKey');
+            const apiHost = localStorage.getItem('apiHost') || 'https://api.deepseek.com/chat/completions';
+
+            if (!apiKey) {
+                showToast('请先配置 API Key！', 'error');
+                openConfigModal();
+                return;
+            }
+
+            const btn = document.getElementById('btnGen');
+            btn.innerText = '生成中...';
+            btn.disabled = true;
+            showToast('🚀 正在调用 AI 提炼原始更新列表...', 'info');
+
+            const prompt = `你是一位资深产品运营主编。请根据输入的【文档内容】，提取更新公告。
+${getActivePrompt()}
+
+### 特别要求：生成【版本一：原始顺序版】
+1. **绝对不要**按业务大类（如客服系统、营销玩法等）重新分组。
+2. **严格按照**原始文档中各功能出现的先后顺序依次罗列，每条直接以 - 开头（禁止加空格，如 -功能名称）。
+
+请提炼以下文档内容：
+${rawWordText.substring(0, 12000)}`;
+
+            try {
+                const res = await fetch(apiHost, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${apiKey}`
+                    },
+                    body: JSON.stringify({
+                        model: 'deepseek-chat',
+                        messages: [{ role: 'user', content: prompt }],
+                        temperature: 0.2
+                    })
+                });
+                const data = await res.json();
+                if (data.choices && data.choices[0]) {
+                    const result = data.choices[0].message.content;
+                    document.getElementById('v1Editor').value = result;
+                    localStorage.setItem('v1Text', result);
+                    
+                    // 锁定 AI 生成的第一版作为基准！
+                    localStorage.setItem('v1Baseline', result);
+                    
+                    // 强制刷新日志面板
+                    computeDiffLog('v1Editor', 'v1Lines', 'v1DiffLog', 'v1LogCount', 'v1Baseline');
+                    showToast('🎉 一键生成成功！已锁定初始基准', 'success');
+                } else {
+                    showToast('❌ 生成失败：' + (data.error?.message || '接口返回异常'), 'error');
+                }
+            } catch (err) {
+                showToast('❌ 请求异常：' + err.message, 'error');
+            } finally {
+                btn.innerText = '⚡ 一键生成';
+                btn.disabled = false;
+            }
+        }
+
+        async function classifyContent() {
+            const v1Text = document.getElementById('v1Editor').value.trim();
+            
+            if (!v1Text) {
+                showToast('第二栏暂无有效内容！', 'error');
+                return;
+            }
+            const apiKey = localStorage.getItem('apiKey');
+            const apiHost = localStorage.getItem('apiHost') || 'https://api.deepseek.com/chat/completions';
+
+            if (!apiKey) {
+                showToast('请先配置 API Key！', 'error');
+                openConfigModal();
+                return;
+            }
+
+            const btn = document.getElementById('btnClassify');
+            btn.innerText = '分类中...';
+            btn.disabled = true;
+            showToast('✨ 正在基于第二栏最新的内容进行一键分类...', 'info');
+
+            const prompt = `你是一位资深产品运营主编。请将以下已经人工校对过滤后的发版更新条目，按照业务板块大类进行归类和合并同类项。
+${getActivePrompt()}
+
+### 特别要求：生成【版本二：分类合并版】
+1. 必须按业务功能板块大类（如：客服系统、营销玩法、代理推广、个人中心、其他优化 等）进行合并分组。
+2. 列表格式要求：每条功能直接紧跟短横线 -（禁止加空格，如 -功能名称）。
+
+请对以下手动校对后的有效更新列表进行分类重构：
+${v1Text}`;
+
+            try {
+                const res = await fetch(apiHost, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${apiKey}`
+                    },
+                    body: JSON.stringify({
+                        model: 'deepseek-chat',
+                        messages: [{ role: 'user', content: prompt }],
+                        temperature: 0.2
+                    })
+                });
+                const data = await res.json();
+                if (data.choices && data.choices[0]) {
+                    const result = data.choices[0].message.content;
+                    document.getElementById('v2Editor').value = result;
+                    localStorage.setItem('v2Text', result);
+
+                    // 锁定 AI 分类后的第一版作为基准！
+                    localStorage.setItem('v2Baseline', result);
+                    
+                    // 强制刷新日志面板
+                    computeDiffLog('v2Editor', 'v2Lines', 'v2DiffLog', 'v2LogCount', 'v2Baseline');
+                    showToast('🎉 一键分类成功！已锁定分类基准', 'success');
+                } else {
+                    showToast('❌ 分类失败：' + (data.error?.message || '接口返回异常'), 'error');
+                }
+            } catch (err) {
+                showToast('❌ 请求异常：' + err.message, 'error');
+            } finally {
+                btn.innerText = '✨ 一键分类';
+                btn.disabled = false;
+            }
+        }
+
+        function exportText(editorId, defaultFilename) {
+            const text = document.getElementById(editorId).value.trim();
+            if (!text) {
+                showToast('没有可导出的内容！', 'error');
+                return;
+            }
+            const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = defaultFilename;
+            link.click();
+            URL.revokeObjectURL(link.href);
+            showToast('💾 成功导出 ' + defaultFilename, 'success');
+        }
+
+        function escapeHtml(str) {
+            return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        }
+    </script>
+</body>
+</html>
